@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck util-linux gdisk coreutils
+
+      - name: Bash syntax check
+        run: bash -n clone_minimal.sh
+
+      - name: ShellCheck
+        run: shellcheck -S warning clone_minimal.sh
+
+      - name: Self-test mode
+        run: sudo ./clone_minimal.sh --self-test
