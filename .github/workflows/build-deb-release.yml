@@ -1,9 +1,9 @@
 name: Build And Publish DEB
 
 on:
-  push:
-    branches:
-      - main
+  schedule:
+    # 03:00 GMT+3 (00:00 UTC) daily
+    - cron: '0 0 * * *'
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: deb-release-main
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
@@ -20,13 +20,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check for new commits
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git rev-parse refs/tags/deb-latest >/dev/null 2>&1; then
+            TAG_SHA=$(git rev-list -n 1 deb-latest)
+            HEAD_SHA=$(git rev-parse HEAD)
+            if [ "$TAG_SHA" = "$HEAD_SHA" ]; then
+              echo "has_new=false" >> "$GITHUB_OUTPUT"
+              echo "No new commits since deb-latest ($HEAD_SHA). Skipping."
+              exit 0
+            fi
+          fi
+          echo "has_new=true" >> "$GITHUB_OUTPUT"
+          echo "New commits detected." 
 
       - name: Install build dependencies
+        if: steps.changes.outputs.has_new == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y dpkg-dev whiptail
 
       - name: Build DEB package
+        if: steps.changes.outputs.has_new == 'true'
         run: |
           mkdir -p dist
           sudo ./clone_minimal.sh --build-deb ./dist/
@@ -34,18 +55,20 @@ jobs:
           ls -lah dist
 
       - name: Move rolling tag to current commit
+        if: steps.changes.outputs.has_new == 'true'
         run: |
           git tag -f deb-latest
           git push origin refs/tags/deb-latest --force
 
       - name: Publish rolling release
+        if: steps.changes.outputs.has_new == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: deb-latest
           name: Advanced Disk Cloner - Latest DEB
           body: |
-            Automated DEB build from the latest `main` push.
-            This release is updated on every push.
+            Automated DEB build from the latest `main` (scheduled daily CI, skipped when no new commits).
+            This release is updated when new commits are present.
           prerelease: true
           make_latest: false
           files: |
